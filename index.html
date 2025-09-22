@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>!!! DEVICE LOCKED / FILES ENCRYPTED !!!</title>
+<style>
+  :root{--bg:#050505;--danger:#ff3b3b;--accent:#ffd28a}
+  html,body{height:100%;margin:0;background:var(--bg);color:var(--accent);font-family:Inter,system-ui,Segoe UI,Roboto,Arial,sans-serif;overflow:hidden}
+  .wrap{display:flex;align-items:center;justify-content:center;height:100%;}
+  .card{width:94%;max-width:920px;background:rgba(10,10,10,0.7);padding:22px;border-radius:12px;display:flex;gap:20px;align-items:flex-start}
+  .left{flex:1}
+  .skull{font-size:72px;color:var(--danger);line-height:0.8}
+  h1{margin:6px 0;color:var(--danger);font-size:28px}
+  .timer{font-family:monospace;font-size:22px;color:#fff;margin-top:6px}
+  .files{background:rgba(0,0,0,0.6);padding:10px;border-radius:8px;color:#b8f0b8;font-family:monospace;height:180px;overflow:auto;border:1px solid rgba(255,255,255,0.02)}
+  .right{width:300px;display:flex;flex-direction:column;gap:10px;align-items:center}
+  .big{background:var(--danger);color:#111;padding:12px 18px;border-radius:10px;border:none;cursor:pointer;font-weight:700}
+  .ghost{background:transparent;border:1px solid rgba(255,255,255,0.06);padding:10px 12px;border-radius:10px;color:#fff;cursor:pointer}
+  .note{font-size:12px;color:#ccc;text-align:center}
+  .prank-label{position:fixed;left:12px;bottom:12px;background:#111;padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);color:#ffea8a;font-weight:700;z-index:80;display:none}
+  .deadscreen{position:fixed;inset:0;background:#000;z-index:70;display:flex;align-items:center;justify-content:center;flex-direction:column;color:#111;visibility:hidden;opacity:0;transition:opacity .5s, visibility .5s}
+  .deadscreen.show{visibility:visible;opacity:1}
+  .muted{color:#999;font-size:13px}
+  @media (max-width:900px){ .card{flex-direction:column} .right{width:100%} .files{height:140px} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card" role="alert" aria-live="assertive">
+    <div class="left">
+      <div style="display:flex;gap:12px;align-items:center">
+        <div class="skull">☠</div>
+        <div>
+          <h1>SEMUA FILE TERENKRIPSI</h1>
+          <div class="timer" id="countdown">00:30:00</div>
+          <div class="muted" style="margin-top:6px">Halaman ini hanya akan menghilang jika perangkat <strong>dimatikan/layar dikunci</strong> lalu dibuka kembali (atau tekan RESTORE jika tidak berhasil).</div>
+        </div>
+      </div>
+
+      <h3 style="margin-top:12px;color:#ffd8b0">Contoh file yang terenkripsi</h3>
+      <div class="files" id="fileList" aria-live="polite"></div>
+    </div>
+
+    <div class="right">
+      <button id="forceDead" class="big">FORCE SHUTDOWN (Sim)</button>
+      <button id="restore" class="ghost">RESTORE (AMAN)</button>
+      <button id="playSound" class="ghost">Play Sound</button>
+      <div class="note">PERINGATAN: efek visual/suara bisa sangat mengejutkan. Jangan gunakan tanpa izin.</div>
+      <div style="font-size:12px;color:#bbb;margin-top:6px;text-align:center">Untuk menyelesaikan: kunci layar atau matikan sementara perangkat, lalu nyalakan kembali.</div>
+    </div>
+  </div>
+</div>
+
+<div id="deadscreen" class="deadscreen" aria-hidden="true">
+  <div class="msg">
+    <h2 style="color:#111">Power Off</h2>
+    <p style="color:#444">Perangkat masuk state rendah. Buka kembali untuk memulihkan.</p>
+    <div style="margin-top:10px;color:#666;font-size:13px">Atau tekan <strong>RESTORE</strong>.</div>
+  </div>
+</div>
+
+<div class="prank-label" id="prankLabel">PRANK MODE — AMAN</div>
+
+<script>
+/* ====== Aman: hanya visual & audio sintetis. Tidak mengakses file. ====== */
+const fileList = document.getElementById('fileList');
+const countdown = document.getElementById('countdown');
+const deadscreen = document.getElementById('deadscreen');
+const prankLabel = document.getElementById('prankLabel');
+
+const sampleFiles = [
+  "Documents/skripsi_final.docx","DCIM/Camera/IMG_20250101.jpg","WhatsApp/Media/video2025.mp4",
+  "Desktop/passwords.txt","Projects/app/main.py","Music/favorites.mp3","Backup/db_backup.sql",
+  "KTP_scan.png","Notes/tugas_sekolah.pdf","Finance/statement_2025.xlsx"
+];
+
+function addFileLog(text){ const t = new Date().toLocaleTimeString(); fileList.innerHTML = `<div>[${t}] ${text}</div>` + fileList.innerHTML; }
+
+/* initial fake logs */
+for(let i=0;i<6;i++) setTimeout(()=> addFileLog("Encrypting: " + sampleFiles[Math.floor(Math.random()*sampleFiles.length)]), i*300);
+
+/* countdown (shorter for demo) */
+let totalSeconds = 30 * 60; // 30 minutes (tweak kalau mau)
+function updateTimer(){ const h = Math.floor(totalSeconds/3600); const m = Math.floor((totalSeconds%3600)/60); const s = totalSeconds%60; countdown.textContent = `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`; if(totalSeconds>0) totalSeconds--; }
+updateTimer();
+const timerLoop = setInterval(updateTimer, 1000);
+
+/* Requirement: page must become hidden for at least REQUIRED_HIDDEN seconds.
+   When visibility becomes 'hidden' we start a hiddenTimer. If it stays hidden
+   >= required, we mark as "poweredOffDetected". When the page becomes visible
+   again, if poweredOffDetected==true, we auto-restore (reveal PRANK).
+*/
+const REQUIRED_HIDDEN = 6; // seconds page must remain hidden (simulate power-off)
+let hiddenStart = null;
+let poweredOffDetected = false;
+
+function onVisibilityChange(){
+  if(document.visibilityState === 'hidden'){
+    // user likely locked screen, switched app, or minimized tab
+    hiddenStart = Date.now();
+    console.log('visibility hidden — timer started');
+  } else {
+    // page became visible again
+    if(hiddenStart){
+      const hiddenSec = Math.round((Date.now() - hiddenStart)/1000);
+      console.log('visibility visible, was hidden for', hiddenSec, 's');
+      if(hiddenSec >= REQUIRED_HIDDEN){
+        poweredOffDetected = true;
+        // small delay to dramatize
+        setTimeout(()=> {
+          revealPrankAndRestore();
+        }, 700);
+      } else {
+        // not long enough: give a small message and continue
+        addFileLog(`Device returned after ${hiddenSec}s — not long enough. Lock/turn off for at least ${REQUIRED_HIDDEN}s.`);
+      }
+    } else {
+      addFileLog('Tab focused/resumed.');
+    }
+    hiddenStart = null;
+  }
+}
+document.addEventListener('visibilitychange', onVisibilityChange);
+
+/* Fallback: user can press FORCED button to simulate shutdown (for testing) */
+document.getElementById('forceDead').addEventListener('click', ()=>{
+  // Simulate deadscreen (like device off)
+  showDeadScreen();
+  // auto reveal prank after short simulated power-off
+  setTimeout(()=> {
+    revealPrankAndRestore();
+  }, 2500);
+});
+
+/* Show dead screen overlay (visual only) */
+function showDeadScreen(){
+  deadscreen.classList.add('show');
+  addFileLog('Device entering low-power state (simulated).');
+}
+
+/* Restore function (manual) */
+document.getElementById('restore').addEventListener('click', ()=>{
+  revealPrankAndRestore();
+});
+
+/* Audio: simple dramatic synth (user gesture recommended) */
+let audioCtx=null, master=null, nodes=[];
+function ensureAudio(){ if(audioCtx) return; audioCtx = new (window.AudioContext||window.webkitAudioContext)(); master = audioCtx.createGain(); master.gain.value = 0.85; master.connect(audioCtx.destination); }
+function playDramatic(){
+  try{
+    ensureAudio();
+    const now = audioCtx.currentTime;
+    // rumble noise
+    const buf = audioCtx.createBuffer(1, audioCtx.sampleRate*1.2, audioCtx.sampleRate);
+    const d = buf.getChannelData(0); for(let i=0;i<d.length;i++) d[i] = (Math.random()*2-1)*0.45;
+    const src = audioCtx.createBufferSource(); src.buffer = buf;
+    const lp = audioCtx.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=220;
+    src.connect(lp); lp.connect(master);
+    src.start(now); src.stop(now+1.6);
+    nodes.push(src,lp);
+    // descending hits
+    [720,520,360].forEach((f,i)=> {
+      const o = audioCtx.createOscillator(); o.type='sawtooth';
+      const g = audioCtx.createGain(); g.gain.value = 0.0001;
+      o.frequency.setValueAtTime(f, now + i*0.12); o.frequency.exponentialRampToValueAtTime(f*0.28, now + i*0.12 + 0.6);
+      g.gain.exponentialRampToValueAtTime(0.85, now + i*0.12 + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, now + i*0.12 + 0.7);
+      o.connect(g); g.connect(master); o.start(now + i*0.12); o.stop(now + i*0.12 + 0.8);
+      nodes.push(o,g);
+    });
+  }catch(e){ console.warn('Audio blocked'); }
+}
+document.getElementById('playSound').addEventListener('click', ()=> { playDramatic(); addFileLog('Audio: dramatic sequence (sintetis)'); });
+
+/* Reveal PRANK and reset UI */
+function revealPrankAndRestore(){
+  // hide deadscreen if visible
+  deadscreen.classList.remove('show');
+  // show label
+  prankLabel.style.display = 'block';
+  prankLabel.textContent = 'PRANK MODE — AMAN';
+  // add reassuring log
+  addFileLog('PRANK: Tidak ada file yang diakses atau dienkripsi. Tampilkan RESTORE.');
+  // stop audio and timers
+  stopAllAudio();
+  clearInterval(timerLoop);
+  // small visual blink to denote recovery
+  document.body.style.transition = 'background .15s';
+  document.body.style.background = '#062b06';
+  setTimeout(()=> document.body.style.background = '', 400);
+  // auto-hide prank label after 12s
+  setTimeout(()=> { prankLabel.style.display = 'none'; }, 12000);
+}
+
+/* stop audio */
+function stopAllAudio(){
+  try{
+    nodes.forEach(n=>{ try{ if(n.stop) n.stop(); }catch(e){} });
+    nodes = [];
+    if(master) master.gain.setValueAtTime(0.0001, audioCtx ? audioCtx.currentTime : 0);
+  }catch(e){}
+}
+
+/* Accessibility/safety: Escape to force restore */
+window.addEventListener('keydown', (e)=>{ if(e.key === 'Escape') revealPrankAndRestore(); });
+
+/* Visibilitychange fallback notice: some browsers may not set visibility to hidden when screen off.
+   If that happens for your target, ask them to lock screen for a few seconds or use RESTORE button.
+*/
+console.warn('PRANK PAGE: Ini hanya tampilan. Jika perangkat target tidak mengubah visibility saat layar dimatikan, gunakan tombol RESTORE. Jangan gunakan tanpa izin.');
+</script>
+</body>
+</html>
